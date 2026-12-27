@@ -1,40 +1,48 @@
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+// Boost X Daily 2026-12-27 entry: list this period's live post URLs into an output file.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const postsPath = join(here, "POSTS.json");
-const raw = readFileSync(postsPath, "utf8");
-const data = JSON.parse(raw);
 
-if (!data || typeof data !== "object" || Array.isArray(data) || !Array.isArray(data.posts)) {
-  throw new Error('POSTS.json must be an object of the form {"posts": ["<url>", ...]}');
+function fail(message: string): never {
+  console.error(message);
+  process.exit(1);
 }
 
-const posts: string[] = data.posts.map((value: unknown) => {
+let data: unknown;
+try {
+  data = JSON.parse(readFileSync(join(here, "POSTS.json"), "utf8"));
+} catch {
+  fail('POSTS.json must be valid JSON of the form {"posts": ["<url>", ...]}');
+}
+
+if (
+  !data ||
+  typeof data !== "object" ||
+  Array.isArray(data) ||
+  !Array.isArray((data as { posts?: unknown }).posts)
+) {
+  fail('POSTS.json must be an object of the form {"posts": ["<url>", ...]}');
+}
+
+const posts = (data as { posts: unknown[] }).posts;
+for (const value of posts) {
   if (typeof value !== "string" || value.length === 0) {
-    throw new Error("Every entry in POSTS.json posts must be a non-empty string URL");
+    fail("Every entry in POSTS.json posts must be a non-empty string URL");
   }
-  return value;
-});
+}
 
 const outputDirInput = process.env.MAKEFUN_OUTPUT_DIR || process.argv[2];
 if (!outputDirInput) {
-  throw new Error("Set MAKEFUN_OUTPUT_DIR or pass an output directory as argv[2]");
+  fail("Set MAKEFUN_OUTPUT_DIR or pass an output directory as argv[2]");
 }
 
 const outputDir = resolve(outputDirInput);
 mkdirSync(outputDir, { recursive: true });
 
-const lines = [String(posts.length), ...posts];
+const lines = [String(posts.length), ...(posts as string[])];
 const outputPath = join(outputDir, "posts.txt");
-try {
-  writeFileSync(outputPath, lines.join("\n") + "\n", "utf8");
-} catch (error) {
-  const message = error instanceof Error ? error.message : String(error);
-  console.error(`Failed to write ${outputPath}: ${message}`);
-  process.exitCode = 1;
-  throw error;
-}
+writeFileSync(outputPath, lines.join("\n") + "\n", "utf8");
 
 console.log(`Wrote ${posts.length} post URL(s) to ${outputPath}`);
